@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Family Link - Real Time</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        :root { --blue: #007AFF; --red: #FF3B30; --bg: #F2F2F7; }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; outline: none; }
+        body { background: #000; margin: 0; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: -apple-system, sans-serif; overflow: hidden; }
+
+        .iphone { width: 393px; height: 852px; background: white; border-radius: 55px; border: 12px solid #1c1c1e; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+        .page { position: absolute; inset: 0; background: white; display: none; flex-direction: column; z-index: 10; }
+        .page.active { display: flex; }
+
+        /* NAVIGATION */
+        .nav { position: absolute; bottom: 0; width: 100%; background: rgba(255,255,255,0.95); backdrop-filter: blur(10px); padding-bottom: 30px; border-top: 1px solid #eee; display: flex; z-index: 100; }
+        .tab { flex: 1; text-align: center; padding: 15px; font-size: 1.5rem; color: #ccc; cursor: pointer; }
+        .tab.active { color: var(--blue); }
+
+        /* HEADERS */
+        header { padding: 60px 20px 15px; font-weight: 800; border-bottom: 1px solid #eee; background: white; display: flex; justify-content: space-between; align-items: center; }
+
+        /* CHAT SYSTEM */
+        #page-chat { z-index: 1000; }
+        .chat-hdr { padding: 55px 20px 15px; border-bottom: 1px solid #eee; display: flex; align-items: center; gap: 15px; background: white; }
+        .msgs { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 10px; padding-bottom: 100px; background: white; }
+        
+        .bubble { max-width: 75%; padding: 10px 15px; border-radius: 18px; font-size: 15px; line-height: 1.4; }
+        .bubble.me { align-self: flex-end; background: var(--blue); color: white; border-bottom-right-radius: 4px; }
+        .bubble.them { align-self: flex-start; background: #e9e9eb; color: black; border-bottom-left-radius: 4px; }
+
+        .input-area { position: absolute; bottom: 0; width: 100%; background: #f9f9f9; padding: 10px 15px 40px; border-top: 1px solid #eee; display: flex; gap: 10px; z-index: 2000; }
+        .input-area input { flex: 1; height: 40px; border-radius: 20px; border: 1px solid #ddd; padding: 0 15px; font-size: 16px; background: white; }
+        .input-area button { width: 40px; height: 40px; border-radius: 50%; border: none; background: var(--blue); color: white; font-weight: bold; cursor: pointer; }
+
+        /* MAP & GALLERY */
+        #map { flex: 1; width: 100%; }
+        #feed { flex: 1; overflow-y: auto; background: #f2f2f7; padding-bottom: 120px; }
+        .feed-card { background: white; margin: 15px; border-radius: 20px; overflow: hidden; border: 1px solid #ddd; }
+        .feed-card img { width: 100%; display: block; }
+        
+        .cam-btn { position: absolute; bottom: 110px; left: 50%; transform: translateX(-50%); background: var(--blue); color: white; padding: 15px 30px; border-radius: 30px; border: none; font-weight: bold; z-index: 500; box-shadow: 0 4px 12px rgba(0,122,255,0.3); }
+        
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+<div class="iphone">
+    <nav class="nav" id="mainNav">
+        <div class="tab active" onclick="showP('home', this)">🏠</div>
+        <div class="tab" onclick="showP('gallery', this)">📸</div>
+        <div class="tab" onclick="showP('messages', this)">💬</div>
+        <div class="tab" onclick="showP('settings', this)">⚙️</div>
+    </nav>
+
+    <div id="home" class="page active">
+        <header>Family Link <span>📍 Lincoln</span></header>
+        <div id="map"></div>
+    </div>
+
+    <div id="messages" class="page">
+        <header>Messages</header>
+        <div id="inboxList" style="flex:1; overflow-y:auto;">
+            <p style="text-align:center; color:#999; margin-top:50px;">Go to Settings to connect a real person.</p>
+        </div>
+    </div>
+
+    <div id="page-chat" class="page">
+        <div class="chat-hdr">
+            <button onclick="showP('messages')" style="background:none; border:none; color:var(--blue); font-weight:bold; font-size:1rem;">← Back</button>
+            <span id="targetName" style="font-weight:bold;">Family Chat</span>
+        </div>
+        <div class="msgs" id="msgStream"></div>
+        <div class="input-area">
+            <input type="text" id="tBox" placeholder="iMessage" onkeydown="if(event.key==='Enter') sendRealText()">
+            <button onclick="sendRealText()">↑</button>
+        </div>
+    </div>
+
+    <div id="settings" class="page">
+        <header>Settings</header>
+        <div style="padding:25px; text-align:center;">
+            <div style="background:var(--bg); padding:20px; border-radius:20px; margin-bottom:20px;">
+                <small style="color:var(--blue); font-weight:bold;">MY SHARING ID</small>
+                <h2 id="myID" style="margin:5px 0;">Connecting...</h2>
+                <small style="color:#888;">Share this with your family member</small>
+            </div>
+            <input type="text" id="connID" placeholder="Paste Member's ID" style="width:100%; padding:15px; border-radius:15px; border:1px solid #ddd; margin-bottom:15px; text-align:center;">
+            <button onclick="connectToPeer()" style="width:100%; padding:18px; background:var(--blue); color:white; border:none; border-radius:15px; font-weight:bold;">Connect Real Member</button>
+        </div>
+    </div>
+
+    <div id="gallery" class="page">
+        <header>Broadcasts</header>
+        <div id="feed" style="flex:1;"></div>
+        <button class="cam-btn" onclick="document.getElementById('fileInput').click()">📸 Post Update</button>
+    </div>
+
+    <input type="file" id="fileInput" class="hidden" accept="image/*" onchange="broadcastPhoto(event)">
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    // 1. PEER ENGINE
+    const peer = new Peer();
+    let conn;
+
+    peer.on('open', (id) => { document.getElementById('myID').innerText = id; });
+
+    // Receiving connection
+    peer.on('connection', (connection) => {
+        conn = connection;
+        setupListeners();
+        createInboxEntry("Family Member");
+        alert("Connected to family member!");
+    });
+
+    function connectToPeer() {
+        const friendID = document.getElementById('connID').value;
+        if(!friendID) return;
+        conn = peer.connect(friendID);
+        setupListeners();
+        createInboxEntry("Family Member");
+        alert("Connecting...");
+    }
+
+    function setupListeners() {
+        conn.on('data', (data) => {
+            if(data.type === 'text') {
+                addBubble(data.val, 'them');
+            } else if (data.type === 'photo') {
+                addToGallery(data.val, 'Family Member');
+            }
+        });
+    }
+
+    function sendRealText() {
+        const val = document.getElementById('tBox').value;
+        if(!val || !conn) return;
+        conn.send({ type: 'text', val: val });
+        addBubble(val, 'me');
+        document.getElementById('tBox').value = '';
+    }
+
+    // 2. UI LOGIC
+    function addBubble(txt, side) {
+        const stream = document.getElementById('msgStream');
+        const div = document.createElement('div');
+        div.className = 'bubble ' + side;
+        div.innerText = txt;
+        stream.appendChild(div);
+        stream.scrollTop = stream.scrollHeight;
+    }
+
+    function createInboxEntry(name) {
+        const inbox = document.getElementById('inboxList');
+        if(inbox.innerHTML.includes('Go to Settings')) inbox.innerHTML = '';
+        const div = document.createElement('div');
+        div.style = "padding:20px; border-bottom:1px solid #eee; display:flex; justify-content:space-between; align-items:center; cursor:pointer;";
+        div.innerHTML = `<b>${name}</b> <span style="color:green;">● Online</span>`;
+        div.onclick = () => showP('page-chat');
+        inbox.prepend(div);
+    }
+
+    function broadcastPhoto(e) {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+            const base64 = ev.target.result;
+            if(conn) conn.send({ type: 'photo', val: base64 });
+            addToGallery(base64, 'Me');
+            showP('gallery', document.querySelectorAll('.tab')[1]);
+        };
+        reader.readAsDataURL(e.target.files[0]);
+    }
+
+    function addToGallery(url, sender) {
+        const feed = document.getElementById('feed');
+        const card = document.createElement('div');
+        card.className = 'feed-card';
+        card.innerHTML = `<img src="${url}"><div style="padding:15px;"><b>From ${sender}</b><br><small>📍 Lincoln, MA</small></div>`;
+        feed.prepend(card);
+        
+        // Add Marker to Map
+        L.marker([42.4259, -71.3039], { icon: L.divIcon({ html: `<img src="${url}" style="width:40px;height:40px;border-radius:8px;border:2px solid white;">` }) }).addTo(map);
+    }
+
+    function showP(id, el) {
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        if(el) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            el.classList.add('active');
+        }
+        document.getElementById('mainNav').style.display = (id === 'page-chat') ? 'none' : 'flex';
+    }
+
+    // MAP INITIALIZE
+    const map = L.map('map', {zoomControl:false}).setView([42.4259, -71.3039], 15);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+</script>
+</body>
+</html>
